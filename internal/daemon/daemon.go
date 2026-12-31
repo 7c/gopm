@@ -20,6 +20,7 @@ import (
 	"github.com/7c/gopm/internal/logwriter"
 	"github.com/7c/gopm/internal/mcphttp"
 	"github.com/7c/gopm/internal/protocol"
+	"github.com/7c/gopm/internal/snapshot"
 	"github.com/7c/gopm/internal/telemetry"
 )
 
@@ -85,10 +86,11 @@ type Daemon struct {
 
 	counters daemonCounters
 
-	mcpServer *mcphttp.Server
-	telegraf  *telemetry.TelegrafEmitter
-	vm        *telemetry.VictoriaMetricsEmitter
-	snapshots map[string]*snapshotRing // per-process metrics history
+	mcpServer     *mcphttp.Server
+	telegraf      *telemetry.TelegrafEmitter
+	vm            *telemetry.VictoriaMetricsEmitter
+	snapshots     map[string]*snapshotRing // per-process metrics history
+	snapshotStore *snapshot.Store          // per-change process state snapshots
 
 	resolved     *config.Resolved
 	configPath   string
@@ -229,6 +231,7 @@ func Run(version string, configFlag string, debug bool, logLevelArg string) {
 		} else if len(resurrected) > 0 {
 			slog.Info("auto-resurrected processes on startup", "count", len(resurrected))
 		}
+		d.initSnapshots()
 	}
 
 	// Start MCP HTTP server if enabled
@@ -348,6 +351,11 @@ func (d *Daemon) printBanner(r *config.Resolved, configPath, configSource string
 		vmLine = fmt.Sprintf("enabled, URL: %s, auth: %s, measurement: %s", r.SafeVMURL(), authLabel, r.VMMeas)
 	}
 
+	snapLine := "disabled"
+	if r.SnapshotsEnabled {
+		snapLine = fmt.Sprintf("enabled (%dd retention, dir: %s)", r.SnapshotsRetentionDays, r.SnapshotsDir)
+	}
+
 	slog.Info("GoPM starting",
 		"version", Version,
 		"pid", os.Getpid(),
@@ -359,6 +367,7 @@ func (d *Daemon) printBanner(r *config.Resolved, configPath, configSource string
 		"mcp", mcpLine,
 		"telegraf", telegrafLine,
 		"victoriametrics", vmLine,
+		"snapshots", snapLine,
 	)
 }
 
@@ -482,6 +491,8 @@ func (d *Daemon) handleRequest(req protocol.Request) protocol.Response {
 		resp = d.handleReboot()
 	case protocol.MethodStats:
 		resp = d.handleStats(req.Params)
+	case protocol.MethodRollback:
+		resp = d.handleRollback(req.Params)
 	default:
 		resp = errorResponse(fmt.Sprintf("unknown method: %s", req.Method))
 	}
@@ -519,6 +530,7 @@ func (d *Daemon) handleStart(params json.RawMessage) protocol.Response {
 	if err := d.SaveState(); err != nil {
 		slog.Error("auto-save failed after start", "error", err)
 	}
+	d.recordSnapshot("start")
 	return successResponse(proc.Info())
 }
 
@@ -583,6 +595,7 @@ func (d *Daemon) handleStop(params json.RawMessage) protocol.Response {
 	if err := d.SaveState(); err != nil {
 		slog.Error("auto-save failed after stop", "error", err)
 	}
+	d.recordSnapshot("stop")
 	return successResponse(map[string]bool{"success": true})
 }
 
@@ -628,6 +641,7 @@ func (d *Daemon) handleRestart(params json.RawMessage) protocol.Response {
 	if err := d.SaveState(); err != nil {
 		slog.Error("auto-save failed after restart", "error", err)
 	}
+	d.recordSnapshot("restart")
 	if len(results) == 1 {
 		return successResponse(results[0])
 	}
@@ -658,6 +672,7 @@ func (d *Daemon) handleDelete(params json.RawMessage) protocol.Response {
 	if err := d.SaveState(); err != nil {
 		slog.Error("auto-save failed after delete", "error", err)
 	}
+	d.recordSnapshot("delete")
 	return successResponse(map[string]bool{"success": true})
 }
 
@@ -846,6 +861,7 @@ func (d *Daemon) handleResurrect() protocol.Response {
 	if resurrected == nil {
 		resurrected = []protocol.ProcessInfo{}
 	}
+	d.recordSnapshot("resurrect")
 	return successResponse(resurrected)
 }
 

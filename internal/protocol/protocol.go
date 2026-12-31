@@ -62,6 +62,7 @@ const (
 	MethodKill      = "kill"
 	MethodReboot    = "reboot"
 	MethodStats     = "stats"
+	MethodRollback  = "rollback"
 )
 
 // Request is the IPC message from CLI to daemon.
@@ -358,6 +359,27 @@ func FormatDuration(d time.Duration) string {
 		parts = append(parts, fmt.Sprintf("%ds", seconds))
 	}
 	return strings.Join(parts, " ")
+}
+
+// RollbackParams specifies a snapshot reference to roll back to.
+type RollbackParams struct {
+	SnapshotRef string `json:"snapshot_ref"`
+	DryRun      bool   `json:"dry_run,omitempty"`
+}
+
+// RollbackAction describes one change planned or executed during a rollback.
+type RollbackAction struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // add, add_stopped, remove, update, update_stopped, start, stop, unchanged
+	Detail string `json:"detail,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// RollbackResult summarizes the result of a snapshot rollback (or dry-run).
+type RollbackResult struct {
+	SnapshotID string           `json:"snapshot_id"`
+	DryRun     bool             `json:"dry_run"`
+	Actions    []RollbackAction `json:"actions"`
 }
 
 // FormatBytes formats bytes in a human-friendly way.

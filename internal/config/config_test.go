@@ -283,3 +283,48 @@ func TestResolve_MCPTokenAndOriginsValidation(t *testing.T) {
 		t.Errorf("MCP round-trip mismatch: enabled=%v token=%q origins=%v", r2.MCPEnabled, r2.MCPToken, r2.MCPAllowedOrigins)
 	}
 }
+
+func TestResolve_SnapshotsDefaultsDisableAndValidation(t *testing.T) {
+	home := t.TempDir()
+
+	// Default (no config file): enabled with 30-day retention under $GOPM_HOME/snapshots.
+	r, _, err := Resolve(nil, home)
+	if err != nil {
+		t.Fatalf("Resolve(nil): %v", err)
+	}
+	if !r.SnapshotsEnabled || r.SnapshotsRetentionDays != 30 {
+		t.Fatalf("expected default snapshots enabled (30d), got enabled=%v days=%d", r.SnapshotsEnabled, r.SnapshotsRetentionDays)
+	}
+	if !strings.HasSuffix(r.SnapshotsDir, "/snapshots") {
+		t.Errorf("unexpected default SnapshotsDir: %q", r.SnapshotsDir)
+	}
+
+	// Explicit null disables snapshots and renders "snapshots": null.
+	rNull, _, err := resolveJSON(t, `{"snapshots": null}`)
+	if err != nil {
+		t.Fatalf("Resolve(null): %v", err)
+	}
+	if rNull.SnapshotsEnabled {
+		t.Fatal("expected SnapshotsEnabled=false for snapshots: null")
+	}
+	renderedNull, _ := json.MarshalIndent(rNull.Render(false), "", "  ")
+	if !strings.Contains(string(renderedNull), `"snapshots": null`) {
+		t.Errorf("Render should emit snapshots: null:\n%s", renderedNull)
+	}
+
+	// Custom retention_days and directory.
+	rCustom, _, err := resolveJSON(t, `{"snapshots": {"directory": "/tmp/gopm-snaps", "retention_days": 14}}`)
+	if err != nil {
+		t.Fatalf("Resolve(custom): %v", err)
+	}
+	if !rCustom.SnapshotsEnabled || rCustom.SnapshotsDir != "/tmp/gopm-snaps" || rCustom.SnapshotsRetentionDays != 14 {
+		t.Errorf("unexpected custom snapshots: enabled=%v dir=%q days=%d", rCustom.SnapshotsEnabled, rCustom.SnapshotsDir, rCustom.SnapshotsRetentionDays)
+	}
+
+	// Invalid retention_days (< 1) fails validation.
+	for _, bad := range []string{`{"snapshots": {"retention_days": 0}}`, `{"snapshots": {"retention_days": -5}}`} {
+		if _, _, err := resolveJSON(t, bad); err == nil {
+			t.Errorf("expected validation error for %s", bad)
+		}
+	}
+}

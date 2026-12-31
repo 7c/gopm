@@ -47,17 +47,18 @@ func (d *Daemon) monitorInstance(p *Process, cmd *exec.Cmd, pid int, uptime time
 		return
 	}
 
-	// Close the exitCh to signal anyone waiting in Stop()
-	close(exitCh)
-
 	runDuration := time.Since(uptime)
 
 	if wasStopping {
 		if stopReason == "" {
 			stopReason = "stopped by user"
 		}
+		// Mark stopped and record reason BEFORE closing exitCh so callers
+		// returning from Stop() immediately observe StatusStopped and the
+		// stop reason (e.g., SaveState and recordSnapshot in handleStop).
 		p.MarkExited(exitCode, protocol.StatusStopped)
 		p.SetReason(stopReason)
+		close(exitCh)
 		p.LogAction("process stopped: %s (exit code %d)", stopReason, exitCode)
 		slog.Info("process stopped", "name", p.info.Name, "pid", pid,
 			"instance", instance,
@@ -66,6 +67,9 @@ func (d *Daemon) monitorInstance(p *Process, cmd *exec.Cmd, pid int, uptime time
 		d.autoSave("process stopped")
 		return
 	}
+
+	// Close exitCh to unblock any concurrent Stop() waiting on exit.
+	close(exitCh)
 
 	p.LogAction("process exited with code %d", exitCode)
 	slog.Info("process exited", "name", p.info.Name, "pid", pid,

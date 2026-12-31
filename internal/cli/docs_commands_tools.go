@@ -7,6 +7,7 @@ package cli
 func docStateCommandTopics() []docTopic {
 	return []docTopic{
 		docTopicConfig(),
+		docTopicSnapshot(),
 		docTopicExport(),
 		docTopicImport(),
 		docTopicResurrect(),
@@ -36,9 +37,9 @@ func docTopicConfig() docTopic {
 			"gopm config validate",
 		},
 		Body: []string{
-			"Manages and renders the daemon-wide configuration file (gopm.config.json), which controls logs, the MCP HTTP server, and telemetry (Telegraf and/or VictoriaMetrics). It is separate from ecosystem files exported by `gopm export`, which describe managed processes.",
+			"Manages and renders the daemon-wide configuration file (gopm.config.json), which controls logs, per-change process snapshots, the MCP HTTP server, and telemetry (Telegraf and/or VictoriaMetrics). It is separate from ecosystem files exported by `gopm export`, which describe managed processes.",
 			"`gopm config print` (also the default when running bare `gopm config`) loads the active configuration, resolves defaults, expands `~`, normalizes URLs, and prints the fully rendered JSON. Secrets (tokens, passwords) are redacted by default unless `--show-secrets` is passed.",
-			"Search order: `--config <path>` (hard error if missing), then $GOPM_HOME/gopm.config.json, then /etc/gopm.config.json, then built-in defaults. `mcpserver` and `telemetry` are disabled when absent or `null`, and enabled only when configured as an object (`logs: null` falls back to defaults with a warning).",
+			"Search order: `--config <path>` (hard error if missing), then $GOPM_HOME/gopm.config.json, then /etc/gopm.config.json, then built-in defaults. `logs` and `snapshots` are enabled by default (`snapshots: null` disables snapshots; `logs: null` falls back to defaults with a warning). `mcpserver` and `telemetry` are disabled when absent or `null`, and enabled only when configured as an object.",
 		},
 		Flags: []docFlag{
 			{Long: "--show-secrets", Desc: "include unredacted secrets (tokens, passwords) in rendered config output"},
@@ -47,6 +48,9 @@ func docTopicConfig() docTopic {
 			"logs.directory — default $GOPM_HOME/logs; a leading ~ is expanded.",
 			"logs.max_size — rotation threshold per file, default \"100M\".",
 			"logs.max_files — rotated files kept per stream, default 3; must be >= 0.",
+			"snapshots — enabled by default (absent = on, null = disabled). Captures 1 rollback-ready JSON snapshot per user-initiated change to the managed process set or desired run states.",
+			"snapshots.directory — default $GOPM_HOME/snapshots; a leading ~ is expanded.",
+			"snapshots.retention_days — days to keep snapshots before automatic pruning, default 30; must be >= 1.",
 			"mcpserver — disabled by default (absent or null). Configure as an object to enable.",
 			"mcpserver.device — interface names or IPs to bind; empty means loopback (127.0.0.1) only.",
 			"mcpserver.port — default 18999, must be 1-65535.",
@@ -66,7 +70,38 @@ func docTopicConfig() docTopic {
 			{Desc: "Validate a config file before deploying it", Cmd: "gopm --config ./gopm.config.json config validate"},
 			{Desc: "Include secrets when saving rendered config", Cmd: "gopm config print --show-secrets > ~/.gopm/gopm.config.json"},
 		},
-		SeeAlso: []string{"status", "export", "mcp", "files"},
+		SeeAlso: []string{"status", "snapshot", "export", "mcp", "files"},
+	}
+}
+
+func docTopicSnapshot() docTopic {
+	return docTopic{
+		Name:    "snapshot",
+		Group:   docGroupConfig,
+		Command: "snapshot",
+		Summary: "List, inspect, or roll back process state snapshots",
+		Usage: []string{
+			"gopm snapshot [list]",
+			"gopm snapshot show <id|latest|prev>",
+			"gopm snapshot rollback <id|latest|prev> [--dry-run]",
+		},
+		Body: []string{
+			"Manages automatic per-change process state snapshots stored under $GOPM_HOME/snapshots/ (enabled by default with 30-day retention; disable with `\"snapshots\": null` in gopm.config.json).",
+			"Snapshots are evaluated only on explicit user/operator mutations (`start`, `stop`, `delete`, `restart` from stopped/errored, `resurrect`, `rollback`) and deduplicated by canonical hash of process specs and desired `online`/`stopped` state. Crash/restart loops, volatile metrics, and no-op restarts never create snapshots.",
+			"Each snapshot is a `0600` JSON file containing an ecosystem-compatible `apps` array plus per-app `status`, so it works both with `gopm snapshot rollback` and `gopm import`. Rollback records a `pre-rollback` snapshot before making changes so the rollback itself is reversible.",
+		},
+		Notes: []string{
+			"References accept `latest`, `prev` (or `latest~N`), an exact snapshot ID, a unique ID prefix, or a file path.",
+			"Pass `--dry-run` to `gopm snapshot rollback` to preview planned adds, removals, updates, starts, and stops without modifying any processes.",
+			"Snapshots older than `snapshots.retention_days` (default 30) are pruned automatically on daemon startup and after each new snapshot.",
+		},
+		Examples: []docExample{
+			{Desc: "List saved snapshots (newest first)", Cmd: "gopm snapshot list"},
+			{Desc: "Inspect the previous snapshot", Cmd: "gopm snapshot show prev"},
+			{Desc: "Preview rolling back to the previous snapshot", Cmd: "gopm snapshot rollback prev --dry-run"},
+			{Desc: "Roll back to a specific snapshot ID or prefix", Cmd: "gopm snapshot rollback 2026-12-31T14-08"},
+		},
+		SeeAlso: []string{"config", "export", "import", "resurrect", "status"},
 	}
 }
 

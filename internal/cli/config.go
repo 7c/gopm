@@ -48,10 +48,15 @@ var statusCmd = &cobra.Command{
 					"max_size":  resolved.LogMaxSize,
 					"max_files": resolved.LogMaxFiles,
 				},
-				"mcp_enabled":     resolved.MCPEnabled,
-				"mcp_uri":         resolved.MCPURI,
-				"telegraf":        resolved.TelegrafEnabled,
-				"victoriametrics": resolved.VMEnabled,
+				"mcp_enabled":       resolved.MCPEnabled,
+				"mcp_uri":           resolved.MCPURI,
+				"telegraf":          resolved.TelegrafEnabled,
+				"victoriametrics":   resolved.VMEnabled,
+				"snapshots_enabled": resolved.SnapshotsEnabled,
+			}
+			if resolved.SnapshotsEnabled {
+				out["snapshots_directory"] = resolved.SnapshotsDir
+				out["snapshots_retention_days"] = resolved.SnapshotsRetentionDays
 			}
 			if resolved.MCPEnabled {
 				var binds []string
@@ -134,6 +139,15 @@ var statusCmd = &cobra.Command{
 		fmt.Printf("  Directory:    %s\n", resolved.LogDir)
 		fmt.Printf("  Max size:     %s\n", protocol.FormatBytes(uint64(resolved.LogMaxSize)))
 		fmt.Printf("  Max files:    %d\n\n", resolved.LogMaxFiles)
+
+		fmt.Printf("%s\n", display.Bold("Snapshots:"))
+		if resolved.SnapshotsEnabled {
+			fmt.Printf("  Enabled:      yes\n")
+			fmt.Printf("  Directory:    %s\n", resolved.SnapshotsDir)
+			fmt.Printf("  Retention:    %d days\n\n", resolved.SnapshotsRetentionDays)
+		} else {
+			fmt.Printf("  Enabled:      no (disabled in config)\n\n")
+		}
 
 		fmt.Printf("%s\n", display.Bold("MCP HTTP Server:"))
 		if resolved.MCPEnabled {

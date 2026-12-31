@@ -142,7 +142,7 @@ func newRootCommand() *cobra.Command {
 		isrunningCmd, isprocessCmd, isstoppedCmd, iserroredCmd, logsCmd, flushCmd, watchCmd, statsCmd)
 	add(groupDaemon, pingCmd, statusCmd, killCmd, rebootCmd,
 		installCmd, uninstallCmd, suspendCmd, unsuspendCmd)
-	add(groupConfig, configCmd, exportCmd, importCmd, resurrectCmd, pm2Cmd)
+	add(groupConfig, configCmd, snapshotCmd, exportCmd, importCmd, resurrectCmd, pm2Cmd)
 	add(groupTool, guiCmd, pidCmd, versionCmd, docsCmd)
 
 	// Cobra generates help and completion itself; give them a group so they do

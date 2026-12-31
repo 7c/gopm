@@ -40,6 +40,10 @@ type Resolved struct {
 	VMUsername string
 	VMPassword string
 	VMMeas     string
+
+	SnapshotsEnabled       bool
+	SnapshotsDir           string
+	SnapshotsRetentionDays int
 }
 
 // SafeVMURL returns VMURL with any embedded URL password redacted so it is safe
@@ -209,6 +213,40 @@ func Resolve(cfg *Config, gopmHome string) (*Resolved, []string, error) {
 		}
 	}
 
+	// --- Snapshots (absent = enabled with 30d retention, null = disabled) ---
+	snapDefaults := SnapshotsConfig{
+		Directory:     filepath.Join(gopmHome, "snapshots"),
+		RetentionDays: 30,
+	}
+	if cfg == nil || cfg.Snapshots == nil {
+		r.SnapshotsEnabled = true
+		r.SnapshotsDir = snapDefaults.Directory
+		r.SnapshotsRetentionDays = snapDefaults.RetentionDays
+	} else if isJSONNull(cfg.Snapshots) {
+		r.SnapshotsEnabled = false
+	} else {
+		snaps := snapDefaults
+		if err := json.Unmarshal(cfg.Snapshots, &snaps); err != nil {
+			return nil, nil, fmt.Errorf("snapshots: %w", err)
+		}
+		if snaps.Directory == "" {
+			snaps.Directory = snapDefaults.Directory
+		}
+		if snaps.Directory == "~" || strings.HasPrefix(snaps.Directory, "~/") {
+			home := protocol.UserHome()
+			if home == "" {
+				return nil, nil, fmt.Errorf("snapshots.directory %q uses ~ but home directory cannot be determined ($HOME unset); set an absolute path or GOPM_HOME", snaps.Directory)
+			}
+			snaps.Directory = filepath.Join(home, strings.TrimPrefix(snaps.Directory[1:], "/"))
+		}
+		if snaps.RetentionDays < 1 {
+			return nil, nil, fmt.Errorf("snapshots.retention_days must be >= 1 (got: %d)", snaps.RetentionDays)
+		}
+		r.SnapshotsEnabled = true
+		r.SnapshotsDir = snaps.Directory
+		r.SnapshotsRetentionDays = snaps.RetentionDays
+	}
+
 	return r, warnings, nil
 }
 
@@ -316,6 +354,7 @@ type RenderedConfig struct {
 	Logs      LogsConfig        `json:"logs"`
 	MCPServer *MCPServerConfig  `json:"mcpserver"`
 	Telemetry RenderedTelemetry `json:"telemetry"`
+	Snapshots *SnapshotsConfig  `json:"snapshots"`
 }
 
 // RenderedTelemetry always emits both keys explicitly (null when disabled) so
@@ -378,6 +417,13 @@ func (r *Resolved) Render(showSecrets bool) RenderedConfig {
 			Username:    r.VMUsername,
 			Password:    pass,
 			Measurement: r.VMMeas,
+		}
+	}
+
+	if r.SnapshotsEnabled {
+		out.Snapshots = &SnapshotsConfig{
+			Directory:     r.SnapshotsDir,
+			RetentionDays: r.SnapshotsRetentionDays,
 		}
 	}
 

@@ -14,12 +14,18 @@ type Config struct {
 	Logs      json.RawMessage `json:"logs"`
 	MCPServer json.RawMessage `json:"mcpserver"`
 	Telemetry json.RawMessage `json:"telemetry"`
+	Snapshots json.RawMessage `json:"snapshots"`
 }
 
 type LogsConfig struct {
 	Directory string `json:"directory"`
 	MaxSize   string `json:"max_size"`
 	MaxFiles  int    `json:"max_files"`
+}
+
+type SnapshotsConfig struct {
+	Directory     string `json:"directory"`
+	RetentionDays int    `json:"retention_days"`
 }
 
 type MCPServerConfig struct {

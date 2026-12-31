@@ -13,18 +13,23 @@ import (
 // newTestDaemon returns a minimal Daemon suitable for race/restart tests.
 func newTestDaemon(t *testing.T) *Daemon {
 	t.Helper()
-	t.Setenv("GOPM_HOME", t.TempDir())
-	os.MkdirAll(protocol.GopmHome(), 0755)
-	return &Daemon{
+	home := t.TempDir()
+	t.Setenv("GOPM_HOME", home)
+	os.MkdirAll(home, 0755)
+	d := &Daemon{
 		processes: make(map[string]*Process),
 		snapshots: make(map[string]*snapshotRing),
 		startTime: time.Now(),
 		stopCh:    make(chan struct{}),
-		home:      protocol.GopmHome(),
+		home:      home,
 		counters: daemonCounters{
 			rpcCallsByMethod: make(map[string]uint64),
 		},
 	}
+	t.Cleanup(func() {
+		d.shuttingDown.Store(true)
+	})
+	return d
 }
 
 // processAlive returns true iff a process with the given PID is alive.

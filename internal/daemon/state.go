@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -29,6 +30,15 @@ func (d *Daemon) autoSave(reason string) {
 	}
 }
 
+// dumpFilePath returns the dump.json path bound to this daemon's home
+// directory, avoiding live GOPM_HOME env lookups from background goroutines.
+func (d *Daemon) dumpFilePath() string {
+	if d.home != "" {
+		return filepath.Join(d.home, "dump.json")
+	}
+	return protocol.DumpFilePath()
+}
+
 // SaveState persists the current process table to dump.json.
 func (d *Daemon) SaveState() error {
 	d.mu.RLock()
@@ -45,7 +55,7 @@ func (d *Daemon) SaveState() error {
 		return fmt.Errorf("marshal state: %w", err)
 	}
 
-	path := protocol.DumpFilePath()
+	path := d.dumpFilePath()
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		atomic.AddUint64(&d.counters.stateSaveFailures, 1)
 		return fmt.Errorf("write dump file: %w", err)
@@ -76,7 +86,14 @@ func (d *Daemon) shouldLogStateSave(count int) bool {
 
 // LoadState reads the dump.json and returns process infos.
 func LoadState() ([]protocol.ProcessInfo, error) {
-	path := protocol.DumpFilePath()
+	return loadStateFrom(protocol.DumpFilePath())
+}
+
+func (d *Daemon) loadState() ([]protocol.ProcessInfo, error) {
+	return loadStateFrom(d.dumpFilePath())
+}
+
+func loadStateFrom(path string) ([]protocol.ProcessInfo, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -123,7 +140,7 @@ func shouldResurrectAsRunning(info protocol.ProcessInfo) bool {
 // children survived as orphans, and without this pass the fresh daemon
 // would stack a second copy on each one.
 func (d *Daemon) ReconcileOrphansFromDump() {
-	infos, err := LoadState()
+	infos, err := d.loadState()
 	if err != nil {
 		slog.Error("reconcile: cannot load dump.json — skipping orphan scan", "error", err)
 		return
@@ -163,7 +180,7 @@ func (d *Daemon) ReconcileOrphansFromDump() {
 // a running daemon.
 func (d *Daemon) ResurrectProcesses() ([]protocol.ProcessInfo, error) {
 	atomic.AddUint64(&d.counters.resurrectCount, 1)
-	infos, err := LoadState()
+	infos, err := d.loadState()
 	if err != nil {
 		return nil, err
 	}

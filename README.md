@@ -1229,6 +1229,10 @@ GoPM uses an optional JSON config file (`gopm.config.json`) for daemon settings.
     "max_size": "5M",
     "max_files": 5
   },
+  "snapshots": {
+    "directory": "~/.gopm/snapshots",
+    "retention_days": 30
+  },
   "mcpserver": {
     "device": ["127.0.0.1"],
     "port": 9512,
@@ -1251,12 +1255,29 @@ The `mcpserver.device` list accepts IP addresses, interface names (e.g. `"tailsc
 ### Three-state config
 
 Each section supports three states:
-- **Absent** — use defaults (`logs` uses defaults; `mcpserver` and `telemetry` are disabled)
-- **`null`** — explicitly disabled (`logs: null` falls back to defaults with a warning)
+- **Absent** — use defaults (`logs` and `snapshots` enabled with defaults; `mcpserver` and `telemetry` disabled)
+- **`null`** — explicitly disabled (`logs: null` falls back to defaults with a warning; `snapshots: null` disables per-change snapshots)
 - **`{...}`** — enabled and configured with custom values
 
 ```json
-{ "mcpserver": null }
+{ "mcpserver": null, "snapshots": null }
+```
+
+---
+
+## Process Snapshots & Rollback
+
+By default, GoPM saves a rollback-ready JSON snapshot in `~/.gopm/snapshots/` (`0600` permissions, atomic write) whenever an explicit user mutation (`start`, `stop`, `delete`, `restart` from stopped, `resurrect`, `rollback`) changes the managed process definitions or desired `online`/`stopped` states.
+
+- **Immune to crash loops:** snapshots are never triggered by the supervisor/monitor loop, and volatile runtime fields (PID, CPU, memory, uptime, restart counters) are excluded from deduplication hashing.
+- **30-day retention:** snapshots older than `snapshots.retention_days` (default `30`) are pruned automatically on daemon startup and after each new snapshot. Disable with `"snapshots": null` in `gopm.config.json`.
+- **Rollback-ready format:** each file contains versioned metadata plus an ecosystem-compatible `apps` array with per-app `status`, working with both `gopm snapshot rollback` and `gopm import`.
+
+```bash
+gopm snapshot list                       # list saved snapshots (newest first)
+gopm snapshot show prev                  # inspect the previous snapshot
+gopm snapshot rollback prev --dry-run    # preview rollback changes
+gopm snapshot rollback prev              # roll back live daemon to prev
 ```
 
 ---
@@ -2179,6 +2200,7 @@ gopm/
 | Metrics interval | `2s` | CPU/memory sampling |
 | Socket path | `~/.gopm/gopm.sock` | IPC endpoint |
 | MCP HTTP server | disabled | Enable via `mcpserver` config (bearer `token` required) |
+| Process snapshots | enabled (30d retention) | Per-change JSON snapshots in `~/.gopm/snapshots/`; disable via `"snapshots": null` |
 | Telegraf telemetry | disabled | Enable via config |
 | Config search | `~/.gopm/` → `/etc/` | Config file locations |
 

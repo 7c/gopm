@@ -160,3 +160,37 @@ func TestLoadStatePreservesInRestartDelay(t *testing.T) {
 		t.Error("loaded entry should be classified as running-on-resurrect")
 	}
 }
+
+// TestSaveStateUsesDaemonHomeNotEnv verifies that Daemon.SaveState writes to
+// d.home rather than re-reading GOPM_HOME from the process environment, so a
+// background monitor goroutine finishing after a test tears down t.Setenv can
+// never overwrite the real user's ~/.gopm/dump.json.
+func TestSaveStateUsesDaemonHomeNotEnv(t *testing.T) {
+	daemonHome := t.TempDir()
+	otherHome := t.TempDir()
+	t.Setenv("GOPM_HOME", otherHome)
+
+	d := &Daemon{
+		home: daemonHome,
+		processes: map[string]*Process{
+			"app": {
+				info: protocol.ProcessInfo{
+					ID:     0,
+					Name:   "app",
+					Status: protocol.StatusStopped,
+				},
+			},
+		},
+	}
+
+	if err := d.SaveState(); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(daemonHome, "dump.json")); err != nil {
+		t.Errorf("expected dump.json in daemonHome: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(otherHome, "dump.json")); !os.IsNotExist(err) {
+		t.Errorf("SaveState leaked dump.json into GOPM_HOME env dir (%v)", err)
+	}
+}

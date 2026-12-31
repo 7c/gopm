@@ -18,6 +18,10 @@ const sampleConfigJSON = `{
     "max_size": "100M",
     "max_files": 3
   },
+  "snapshots": {
+    "directory": "~/.gopm/snapshots",
+    "retention_days": 30
+  },
   "mcpserver": {
     "device": ["127.0.0.1"],
     "port": 18999,
