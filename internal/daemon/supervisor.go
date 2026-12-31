@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"os/exec"
 	"sync/atomic"
 	"time"
@@ -206,14 +207,8 @@ func (d *Daemon) handleProcessExit(p *Process, exitCode int, exitedPID int, exit
 		return
 	}
 
-	// Calculate delay
-	delay := policy.RestartDelay.Duration
-	if policy.ExpBackoff {
-		delay = policy.RestartDelay.Duration << uint(restarts)
-		if policy.MaxDelay.Duration > 0 && delay > policy.MaxDelay.Duration {
-			delay = policy.MaxDelay.Duration
-		}
-	}
+	// Calculate delay (overflow-safe exponential backoff)
+	delay := calculateRestartDelay(policy, restarts)
 
 	maxLabel := "unlimited"
 	if policy.MaxRestarts > 0 {
@@ -277,6 +272,43 @@ func (d *Daemon) handleProcessExit(p *Process, exitCode int, exitedPID int, exit
 
 	// Monitor the new process instance
 	go d.monitor(p)
+}
+
+// calculateRestartDelay computes the delay before the next supervisor restart.
+// When ExpBackoff is enabled, it doubles RestartDelay on each failure up to
+// MaxDelay (or math.MaxInt64 when MaxDelay <= 0) without overflowing int64
+// nanoseconds at high restart counts.
+func calculateRestartDelay(policy protocol.RestartPolicy, restarts int) time.Duration {
+	base := policy.RestartDelay.Duration
+	if base <= 0 {
+		return 0
+	}
+	if !policy.ExpBackoff {
+		return base
+	}
+
+	capDelay := policy.MaxDelay.Duration
+	if capDelay <= 0 {
+		capDelay = time.Duration(math.MaxInt64)
+	}
+	if base >= capDelay {
+		return capDelay
+	}
+	if restarts <= 0 {
+		return base
+	}
+
+	delay := base
+	for i := 0; i < restarts; i++ {
+		if delay > capDelay/2 {
+			return capDelay
+		}
+		delay *= 2
+	}
+	if delay > capDelay {
+		return capDelay
+	}
+	return delay
 }
 
 func containsInt(slice []int, val int) bool {
